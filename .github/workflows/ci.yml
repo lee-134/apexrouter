@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          # macOS 26's dyld rejects Mach-O binaries that lack LC_UUID.
+          # Go 1.22's linker omits it; Go 1.24 emits it by default.
+          # The module still says go 1.22. Other runners stay on 1.22.
+          go-version: ${{ matrix.os == 'macos-latest' && '1.24' || '1.22' }}
+      - name: Test
+        run: go test ./...
+      - name: gofmt
+        if: runner.os != 'Windows'
+        shell: bash
+        run: test -z "$(gofmt -l .)"
+      - name: Cross-compile Windows
+        if: runner.os == 'Linux'
+        run: |
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go test -c -o "$RUNNER_TEMP/cli.test.exe" ./internal/cli
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go test -c -o "$RUNNER_TEMP/userenv.test.exe" ./internal/userenv
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -o "$RUNNER_TEMP/apexrouter-amd64.exe" .
+          CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build -trimpath -o "$RUNNER_TEMP/apexrouter-arm64.exe" .
+      - name: Install from source
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          APEXROUTER_NO_SETUP=1 sh install.sh --prefix "$RUNNER_TEMP/bin" --from-source
+          "$RUNNER_TEMP/bin/apexrouter-setup" version
+      - name: Install from source (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:APEXROUTER_NO_SETUP = '1'
+          $env:APEXROUTER_NO_PATH = '1'
+          $env:APEXROUTER_SETUP_PREFIX = Join-Path $env:RUNNER_TEMP 'apexrouter-bin'
+          & .\install.ps1
+          & (Join-Path $env:APEXROUTER_SETUP_PREFIX 'apexrouter.exe') version

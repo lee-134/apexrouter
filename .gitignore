@@ -1,0 +1,7 @@
+/dist/
+/dist-mirror/
+/apexrouter-setup
+/apexrouter-setup.exe
+*.out
+.DS_Store
+*.tmp
